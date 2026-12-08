@@ -95,64 +95,152 @@ class MainViewModel(dataBase: MainDataBase) : ViewModel() {
 
     @SuppressLint("SuspiciousIndentation")
     fun importDataBase(uri: Uri, context: Context) = viewModelScope.launch {
-        val cellStringList: MutableList<String> = mutableListOf()
-        val inputStream = context.contentResolver.openInputStream(uri)
-        try {
 
-            val wbImport = XSSFWorkbook(inputStream)
-            val sheet = wbImport.getSheetAt(0)
-//        cellStringList.clear()
-//        val firstRow: Row = sheet.getRow(0)      //первая строка в первом листе
-//        val lastNumRow = sheet.lastRowNum.toInt()       //номер  последней строки в первом листе
-//        val firstCeel: Cell = firstRow.getCell(0)    //первая ячейка в первой строке
-//        val lastNumCeel = firstRow.lastCellNum.toInt()   //номер  последней ячейки в первой строке
+            val cellStringList = mutableListOf<String>()   // объявление одно
+            val inputStream = context.contentResolver.openInputStream(uri)
 
-//        Log.d(TAG, "importDataBase lastNumRow: $lastNumRow")
-//        Log.d(TAG, "importDataBase lastNumCeel: $lastNumCeel")
+            try {
+                XSSFWorkbook(inputStream).use { wbImport ->
+                    val sheet = wbImport.getSheetAt(0)
 
-            for (row: Row in sheet) {
-                for (cell: Cell in row) {
-                    if (cell.cellType == CellType.BLANK) {
-                        cellStringList.add("пусто")
-                    } else {
-                        when (cell.cellType) {
-                            CellType.NUMERIC -> cellStringList.add(cell.numericCellValue.toString())
-                            CellType.STRING -> cellStringList.add(cell.stringCellValue)
-                            else -> break
+                    for (row: Row in sheet) {
+                        val lastCol = row.lastCellNum.toInt()
+                        for (col in 0 until lastCol) {
+                            val cell = row.getCell(col)
+                            when {
+                                cell == null || cell.cellType == CellType.BLANK ->
+                                    cellStringList.add("пусто")
+
+                                cell.cellType == CellType.NUMERIC ->
+                                    cellStringList.add(cell.numericCellValue.toString())
+
+                                cell.cellType == CellType.STRING ->
+                                    cellStringList.add(cell.stringCellValue)
+
+                                cell.cellType == CellType.FORMULA -> {
+                                    val cached = cell.cachedFormulaResultType
+                                    if (cached == CellType.STRING) cellStringList.add(cell.stringCellValue)
+                                    else cellStringList.add(cell.numericCellValue.toString())
+                                }
+
+                                else -> cellStringList.add("пусто")
+                            }
                         }
                     }
                 }
-                wbImport.close()
+            } catch (e: OLE2NotOfficeXmlFileException) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Выбранный файл должен иметь расширение .xlsx", Toast.LENGTH_LONG).show()
+                }
+                return@launch   // выходим, чтобы не обрабатывать пустой список
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "$e", Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            } finally {
+                inputStream?.close()   // ок: workbook закрывается своим use, поток — здесь
             }
-        } catch (e: OLE2NotOfficeXmlFileException) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    context,
-                    "Выбранный файл должен иметь раcширение .xlsx",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "$e", Toast.LENGTH_LONG).show()
-            }
-        } finally {
-            inputStream?.close()
-        }
+
+            val outputList = cellStringList.map { it.replace(",", ".") }
+            val listCoordinate = createListCoordinate(outputList)
+            listCoordinate.forEach { insertKoord(it) }
+
+
+
+//        val cellStringList: MutableList<String> = mutableListOf()
+//        val inputStream = context.contentResolver.openInputStream(uri)
+//        try {
+//
+//            val cellStringList = mutableListOf<String>()
+//
+//            XSSFWorkbook(inputStream).use { wbImport ->
+//                val sheet = wbImport.getSheetAt(0)
+//
+//                for (row: Row in sheet) {
+//                    val lastCol = row.lastCellNum.toInt() // lastCellNum — «количество», а не индекс
+//                    for (col in 0 until lastCol) {
+//                        val cell = row.getCell(col)
+//                        when {
+//                            // сюда попадают и несуществующие ячейки (null), и настоящие BLANK
+//                            cell == null || cell.cellType == CellType.BLANK ->
+//                                cellStringList.add("пусто")
+//
+//                            cell.cellType == CellType.NUMERIC ->
+//                                cellStringList.add(cell.numericCellValue.toString())
+//
+//                            cell.cellType == CellType.STRING ->
+//                                cellStringList.add(cell.stringCellValue)
+//
+//                            // формулы и прочие типы: читаем кэшированное значение, не рвём строку
+//                            cell.cellType == CellType.FORMULA -> {
+//                                val cached = cell.cachedFormulaResultType
+//                                if (cached == CellType.STRING) cellStringList.add(cell.stringCellValue)
+//                                else cellStringList.add(cell.numericCellValue.toString())
+//                            }
+//
+//                            else -> cellStringList.add("пусто") // BOOLEAN, ERROR и т.п.
+//                        }
+//                    }
+//                }
+
+
+
+
+//            val wbImport = XSSFWorkbook(inputStream)
+//            val sheet = wbImport.getSheetAt(0)
+////        cellStringList.clear()
+////        val firstRow: Row = sheet.getRow(0)      //первая строка в первом листе
+////        val lastNumRow = sheet.lastRowNum.toInt()       //номер  последней строки в первом листе
+////        val firstCeel: Cell = firstRow.getCell(0)    //первая ячейка в первой строке
+////        val lastNumCeel = firstRow.lastCellNum.toInt()   //номер  последней ячейки в первой строке
+//
+////        Log.d(TAG, "importDataBase lastNumRow: $lastNumRow")
+////        Log.d(TAG, "importDataBase lastNumCeel: $lastNumCeel")
+//
+//            for (row: Row in sheet) {
+//                for (cell: Cell in row) {
+//                    if (cell.cellType == CellType.BLANK) {
+//                        cellStringList.add("пусто")
+//                    } else {
+//                        when (cell.cellType) {
+//                            CellType.NUMERIC -> cellStringList.add(cell.numericCellValue.toString())
+//                            CellType.STRING -> cellStringList.add(cell.stringCellValue)
+//                            else -> break
+//                        }
+//                    }
+//                }
+//                wbImport.close()
+//            } // close() вызовется автоматически, даже если внутри было исключение
+//        } catch (e: OLE2NotOfficeXmlFileException) {
+//            withContext(Dispatchers.Main) {
+//                Toast.makeText(
+//                    context,
+//                    "Выбранный файл должен иметь раcширение .xlsx",
+//                    Toast.LENGTH_LONG
+//                ).show()
+//            }
+//        } catch (e: Exception) {
+//            withContext(Dispatchers.Main) {
+//                Toast.makeText(context, "$e", Toast.LENGTH_LONG).show()
+//            }
+//        } finally {
+//            inputStream?.close()
+//        }
         // Получаем список всех запятых
 //        val commas = cellStringList.filter { it.contains(",") }
 //
 // Создаем новый список, заменяя запятые на точки
-        val outputList = cellStringList.map {
-            // Заменяем запятую на точку
-            it.replace(",", ".")
-        }
-        val listCoordinate = createListCoordinate(outputList)
-//        Log.d("MyTag", "importDataBase importList: ${listCoordinate}")
-
-        listCoordinate.forEach {
-            insertKoord(it)
-        }
+//        val outputList = cellStringList.map {
+//            // Заменяем запятую на точку
+//            it.replace(",", ".")
+//        }
+//        val listCoordinate = createListCoordinate(outputList)
+////        Log.d("MyTag", "importDataBase importList: ${listCoordinate}")
+//
+//        listCoordinate.forEach {
+//            insertKoord(it)
+//        }
     }
 
     private fun createListCoordinate(cellStringList: List<String>): List<Coordinate> {
